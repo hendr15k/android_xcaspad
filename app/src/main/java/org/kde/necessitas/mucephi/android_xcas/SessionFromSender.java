@@ -26,6 +26,8 @@ import android.os.Looper;
 
 import androidx.appcompat.app.AlertDialog;
 
+import org.kde.necessitas.mucephi.android_xcas.adapteroperations.HolderOperation;
+
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -41,13 +43,15 @@ public class SessionFromSender {
 
 
     public interface OnLoadFromSender{
-        void loadInBackground(List<String> lists);
-        void onFinishLoading();
+        /** Receives fully computed operations on the main thread. */
+        void onLoadedResults(List<HolderOperation> results);
     }
 
     public static void load(final Context context, final OnLoadFromSender onLoadFromSender) {
 
-
+        if (!(context instanceof Activity)) {
+            return;
+        }
         Intent intent = ((Activity) context).getIntent();
         String action = intent.getAction();
         String type = intent.getType();
@@ -55,12 +59,13 @@ public class SessionFromSender {
         if (Intent.ACTION_VIEW.equals(action) && type != null) {
             if ("application/cas".equals(type)) {
 
-                List<String> listOperations = loadFromIntent(context);
-
                 final AlertDialog progress = new AlertDialog.Builder(context)
                         .setMessage(context.getString(R.string.action_loading_session))
                         .setCancelable(false)
                         .create();
+                if (context instanceof Activity && ((Activity) context).isFinishing()) {
+                    return;
+                }
                 progress.show();
 
                 ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -68,18 +73,33 @@ public class SessionFromSender {
                 executor.execute(new Runnable() {
                     @Override
                     public void run() {
-                        onLoadFromSender.loadInBackground(listOperations);
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                onLoadFromSender.onFinishLoading();
-                                try {
-                                    progress.dismiss();
-                                } catch (Exception ignored) {
-                                }
+                        List<HolderOperation> computed = new ArrayList<>();
+                        try {
+                            // Read + parse off the UI thread; only the finished
+                            // results are handed back on the main thread.
+                            final List<String> listOperations = loadFromIntent(context);
+                            for (String op : listOperations) {
+                                computed.add(org.giac.xcaspad.Calculator.prettyPrint(op));
                             }
-                        });
-                        executor.shutdown();
+                        } catch (Throwable t) {
+                            t.printStackTrace();
+                        } finally {
+                            final List<HolderOperation> results = computed;
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        onLoadFromSender.onLoadedResults(results);
+                                    } finally {
+                                        try {
+                                            progress.dismiss();
+                                        } catch (Exception ignored) {
+                                        }
+                                    }
+                                }
+                            });
+                            executor.shutdown();
+                        }
                     }
                 });
             }
@@ -109,7 +129,7 @@ public class SessionFromSender {
             if (is == null) {
                 return list;
             }
-            br = new BufferedReader(new InputStreamReader(is));
+            br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
             list = parseSessionLines(br);
 
         } catch (Exception e) {
@@ -126,14 +146,99 @@ public class SessionFromSender {
     }
 
     /**
-     * Extracts every other line (input lines) from a {@code .cas} reader.
+     * Extracts the input expressions from a {@code .cas} reader.
+     *
+     * New format (written by SaveSession): input lines verbatim, followed by
+     * output lines prefixed with {@code "ans> "}. Multi-line inputs are
+     * re-joined until the output block starts, so a multi-line output can
+     * never shift the pairing. Legacy files (strict input/output alternation,
+     * no prefix) are still parsed the old way.
+     *
      * Extracted for unit testing without an Android runtime.
      */
     static List<String> parseSessionLines(BufferedReader br) throws Exception {
-        List<String> list = new ArrayList<String>();
+        List<String> lines = new ArrayList<String>();
         String line;
-        boolean keepInput = true;
         while ((line = br.readLine()) != null) {
+            if (lines.size() >= MAX_SESSION_LINES) {
+                break;
+            }
+            lines.add(line);
+        }
+        // Explicit format only when the FIRST line is tagged AND every
+        // non-blank line is tagged; a legacy file whose content happens to
+        // start with "in> " must stay on the legacy parser.
+        boolean explicit = !lines.isEmpty() && lines.get(0).startsWith("in> ");
+        if (explicit) {
+            for (String l : lines) {
+                if (!l.trim().isEmpty() && !l.startsWith("in> ") && !l.startsWith("ans>")) {
+                    explicit = false;
+                    break;
+                }
+            }
+        }
+        if (explicit) {
+            return parseExplicitFormat(lines);
+        }
+        return parseLegacyFormat(lines);
+    }
+
+    /** Current format: every line tagged "in> " (input) or "ans> " (output).
+     *  Lossless even when input lines start with "ans> " or outputs are empty. */
+    private static List<String> parseExplicitFormat(List<String> lines) {
+        List<String> out = new ArrayList<String>();
+        StringBuilder current = null;
+        for (String line : lines) {
+            if (line.startsWith("in> ")) {
+                if (current == null) {
+                    current = new StringBuilder();
+                } else {
+                    current.append('\n');
+                }
+                current.append(unescapeLine(line.substring(4)));
+            } else if (line.startsWith("ans>")) {
+                if (current != null) {
+                    out.add(current.toString());
+                    current = null;
+                }
+            }
+            // any other line is ignored
+        }
+        if (current != null) {
+            out.add(current.toString());
+        }
+        return out;
+    }
+
+    /** Legacy format: strict input/output alternation, no prefixes. */
+    private static final int MAX_SESSION_LINES = 50000;
+
+    private static String unescapeLine(String line) {
+        StringBuilder out = new StringBuilder(line.length());
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\\' && i + 1 < line.length()) {
+                char next = line.charAt(i + 1);
+                if (next == 'r') {
+                    out.append('\r');
+                    i++;
+                    continue;
+                }
+                if (next == '\\') {
+                    out.append('\\');
+                    i++;
+                    continue;
+                }
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static List<String> parseLegacyFormat(List<String> lines) {
+        List<String> list = new ArrayList<String>();
+        boolean keepInput = true;
+        for (String line : lines) {
             if (keepInput && !line.trim().isEmpty()) {
                 list.add(line);
             }

@@ -92,7 +92,7 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
 
     @Override
     public int getItemViewType(int position) {
-        HolderOperation op = mDataset.get(position);
+        HolderOperation op = getItem(position);
         if (op != null && op.getPlot3DData() != null) {
             return VIEW_TYPE_3D;
         }
@@ -124,24 +124,33 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
             return;
         }
 
-        Bitmap bitmapInput = mDataset.get(position).getBmpInput();
+        HolderOperation op = getItem(position);
+        if (op == null) {
+            return;
+        }
+        Bitmap bitmapInput = op.getBmpInput();
 
         if(bitmapInput != null) {
             holder.imgInput.setImageBitmap(bitmapInput);
+        } else {
+            holder.imgInput.setImageBitmap(null);
         }
 
-        Bitmap bitmapOutput = mDataset.get(position).getBmpOutput();
+        Bitmap bitmapOutput = op.getBmpOutput();
 
         if(bitmapOutput != null) {
             holder.imgOutput.setImageBitmap(bitmapOutput);
+        } else {
+            holder.imgOutput.setImageBitmap(null);
         }
 
         holder.imgInput.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 int pos = holder.getAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) {
-                    inputListener.onInputClick(mDataset.get(pos).getStrInput());
+                HolderOperation item = getItem(pos);
+                if (item != null) {
+                    inputListener.onInputClick(item.getStrInput());
                 }
             }
         });
@@ -150,8 +159,9 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
             @Override
             public void onClick(View v) {
                 int pos = holder.getAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) {
-                    inputListener.onOutputClick(mDataset.get(pos).getStrOutput());
+                HolderOperation item = getItem(pos);
+                if (item != null) {
+                    inputListener.onOutputClick(item.getStrOutput());
                 }
             }
         });
@@ -185,11 +195,16 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
     }
 
     private void bind3D(final ViewHolder3D holder, final int position) {
-        HolderOperation op = mDataset.get(position);
+        HolderOperation op = getItem(position);
+        if (op == null) {
+            return;
+        }
 
         Bitmap bitmapInput = op.getBmpInput();
         if (bitmapInput != null) {
             holder.imgInput.setImageBitmap(bitmapInput);
+        } else {
+            holder.imgInput.setImageBitmap(null);
         }
 
         holder.plot3DOutput.setPlotData(op.getPlot3DData());
@@ -198,8 +213,9 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
             @Override
             public void onClick(View v) {
                 int pos = holder.getAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) {
-                    inputListener.onInputClick(mDataset.get(pos).getStrInput());
+                HolderOperation item = getItem(pos);
+                if (item != null) {
+                    inputListener.onInputClick(item.getStrInput());
                 }
             }
         });
@@ -208,8 +224,9 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
             @Override
             public void onClick(View v) {
                 int pos = holder.getAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) {
-                    inputListener.onOutputClick(mDataset.get(pos).getStrOutput());
+                HolderOperation item = getItem(pos);
+                if (item != null) {
+                    inputListener.onOutputClick(item.getStrOutput());
                 }
             }
         });
@@ -257,6 +274,9 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
     }
 
     public void swap(int i, int j){
+        if (i < 0 || j < 0 || i >= mDataset.size() || j >= mDataset.size() || i == j) {
+            return;
+        }
         operationList.swap(i, j);
         notifyItemMoved(i, j);
     }
@@ -267,6 +287,9 @@ public class AdapterOperations extends RecyclerView.Adapter<AdapterOperations.Vi
     }
 
     public HolderOperation getItem(int position){
+        if (position < 0 || position >= mDataset.size()) {
+            return null;
+        }
         return mDataset.get(position);
     }
 }

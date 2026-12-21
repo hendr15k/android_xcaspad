@@ -44,8 +44,14 @@ import java.util.Map;
 public final class SessionPersistence {
 
     private static final String TAG = "SessionPersistence";
-    private static final String KEY_ENTRIES = "current_session_entries_v1";
+    private static final String KEY_ENTRIES = "current_session_entries_v2";
+    private static final String KEY_ENTRIES_V1 = "current_session_entries_v1";
     private static final int MAX_ENTRIES = 200;
+    /** Cap on the Base64 payload stored in the single prefs string, so a
+     *  long session cannot balloon SharedPreferences to tens of MB. */
+    static final int MAX_ENCODED_BYTES = 8 * 1024 * 1024;
+    /** Visible for the regression test (kept in sync with the cap above). */
+    static final int MAX_ENCODED_BYTES_FOR_TEST = MAX_ENCODED_BYTES;
 
     private static SessionPersistence instance;
 
@@ -72,6 +78,7 @@ public final class SessionPersistence {
         public String input;
         public String output;
         public byte[] bitmap;
+        public byte[] outputBitmap;
 
         public Entry() {
         }
@@ -81,25 +88,34 @@ public final class SessionPersistence {
             this.output = output;
             this.bitmap = bitmap;
         }
+
+        public Entry(String input, String output, byte[] bitmap, byte[] outputBitmap) {
+            this(input, output, bitmap);
+            this.outputBitmap = outputBitmap;
+        }
     }
 
     public synchronized void save(List<HolderOperation> operations) {
         if (operations == null || operations.isEmpty()) {
-            prefs.edit().remove(KEY_ENTRIES).apply();
+            prefs.edit().remove(KEY_ENTRIES).remove(KEY_ENTRIES_V1).apply();
             return;
         }
 
+        // Snapshot first: the caller's list may be mutated concurrently
+        // (background .cas load, swipe-remove) while we iterate.
+        List<HolderOperation> snapshot = new ArrayList<>(operations);
         List<Entry> entries = new ArrayList<>();
-        int start = Math.max(0, operations.size() - MAX_ENTRIES);
-        for (int i = start; i < operations.size(); i++) {
-            HolderOperation op = operations.get(i);
+        int start = Math.max(0, snapshot.size() - MAX_ENTRIES);
+        for (int i = start; i < snapshot.size(); i++) {
+            HolderOperation op = snapshot.get(i);
             if (op == null) {
                 continue;
             }
             entries.add(new Entry(
                     op.getStrInput(),
                     op.getStrOutput(),
-                    flatten(op.getBmpInput())));
+                    flatten(op.getBmpInput()),
+                    flatten(op.getBmpOutput())));
         }
 
         try {
@@ -108,7 +124,36 @@ public final class SessionPersistence {
             out.writeObject(entries);
             out.close();
             String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.DEFAULT);
-            prefs.edit().putString(KEY_ENTRIES, encoded).apply();
+            // Drop oldest entries until the payload fits the byte budget.
+            while (encoded.length() > MAX_ENCODED_BYTES && entries.size() > 1) {
+                entries.remove(0);
+                bytes.reset();
+                ObjectOutputStream trimmed = new ObjectOutputStream(bytes);
+                trimmed.writeObject(new ArrayList<>(entries));
+                trimmed.close();
+                encoded = Base64.encodeToString(bytes.toByteArray(), Base64.DEFAULT);
+            }
+            if (encoded.length() > MAX_ENCODED_BYTES && entries.size() == 1) {
+                // Single entry too large with bitmaps: keep the text, drop
+                // the images rather than abandoning the save (which would
+                // leave a stale previous session in prefs).
+                Entry only = entries.get(0);
+                entries.clear();
+                entries.add(new Entry(only.input, only.output, null, null));
+                bytes.reset();
+                ObjectOutputStream textOnly = new ObjectOutputStream(bytes);
+                textOnly.writeObject(new ArrayList<>(entries));
+                textOnly.close();
+                encoded = Base64.encodeToString(bytes.toByteArray(), Base64.DEFAULT);
+            }
+            if (encoded.length() > MAX_ENCODED_BYTES) {
+                Log.w(TAG, "session payload exceeds budget; not persisting");
+                return;
+            }
+            prefs.edit()
+                    .putString(KEY_ENTRIES, encoded)
+                    .remove(KEY_ENTRIES_V1)
+                    .apply();
         } catch (Exception e) {
             Log.e(TAG, "save failed", e);
         }
@@ -117,6 +162,11 @@ public final class SessionPersistence {
     @SuppressWarnings("unchecked")
     public synchronized List<Entry> restore() {
         String encoded = prefs.getString(KEY_ENTRIES, null);
+        boolean legacy = false;
+        if (encoded == null) {
+            encoded = prefs.getString(KEY_ENTRIES_V1, null);
+            legacy = encoded != null;
+        }
         if (encoded == null) {
             return null;
         }
@@ -127,18 +177,38 @@ public final class SessionPersistence {
             Object obj = in.readObject();
             in.close();
             if (obj instanceof List) {
-                List<Entry> list = (List<Entry>) obj;
+                List<?> raw = (List<?>) obj;
+                List<Entry> list = new ArrayList<>();
+                for (Object element : raw) {
+                    if (element instanceof Entry) {
+                        list.add((Entry) element);
+                    }
+                }
+                // Only accept the payload if every element was an Entry;
+                // a foreign/corrupt list must not be silently truncated.
+                if (list.size() != raw.size()) {
+                    Log.w(TAG, "restore payload has foreign types; clearing");
+                    prefs.edit().remove(KEY_ENTRIES).remove(KEY_ENTRIES_V1).apply();
+                    return null;
+                }
+                if (legacy) {
+                    // Migrate old key to v2 on first successful read.
+                    prefs.edit().putString(KEY_ENTRIES, encoded).remove(KEY_ENTRIES_V1).apply();
+                }
                 return list.isEmpty() ? null : list;
             }
+            // Payload decoded but is not a List: drop the corrupt entry so it
+            // is not re-decoded on every launch.
+            prefs.edit().remove(KEY_ENTRIES).remove(KEY_ENTRIES_V1).apply();
         } catch (Exception e) {
             Log.w(TAG, "restore failed; clearing corrupted entry", e);
-            prefs.edit().remove(KEY_ENTRIES).apply();
+            prefs.edit().remove(KEY_ENTRIES).remove(KEY_ENTRIES_V1).apply();
         }
         return null;
     }
 
     public synchronized void clear() {
-        prefs.edit().remove(KEY_ENTRIES).apply();
+        prefs.edit().remove(KEY_ENTRIES).remove(KEY_ENTRIES_V1).apply();
     }
 
     private static byte[] flatten(android.graphics.Bitmap bmp) {
@@ -147,7 +217,10 @@ public final class SessionPersistence {
         }
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    || out.size() == 0) {
+                return null;
+            }
             return out.toByteArray();
         } catch (Exception e) {
             return null;

@@ -58,9 +58,17 @@ public class HelpDetailActivity extends AppCompatActivity {
 
         layoutFunctions.removeAllViews();
 
+        String functionExtra = intent != null ? intent.getStringExtra("function") : null;
+        if (functionExtra == null) {
+            // Missing extra (process-death restore, fragile caller): do not
+            // leave a blank screen; exit cleanly.
+            finish();
+            return;
+        }
+
         try {
 
-            String[] functions = intent.getStringExtra("function").split(" ");
+            String[] functions = functionExtra.split(" ");
             String describe = intent.getStringExtra("describe");
             String args = intent.getStringExtra("args");
 
@@ -116,7 +124,9 @@ public class HelpDetailActivity extends AppCompatActivity {
         parent.setTitle(label);
         arrayChildren = new ArrayList<String>();
 
-        arrayChildren.addAll(items);
+        if (items != null) {
+            arrayChildren.addAll(items);
+        }
 
         parent.setArrayChildren(arrayChildren);
         arrayParents.add(parent);
@@ -132,7 +142,7 @@ public class HelpDetailActivity extends AppCompatActivity {
         JSONObject compare = new JSONObject();
 
         try {
-            compare.put("function", function);
+            compare.put("function", function != null ? function : "");
         } catch (JSONException e) {
             e.printStackTrace();
         }
@@ -140,13 +150,12 @@ public class HelpDetailActivity extends AppCompatActivity {
         int index = Collections.binarySearch(mDataset, compare, new Comparator<JSONObject>() {
             @Override
             public int compare(JSONObject o1, JSONObject o2) {
-                try {
-                    return o1.getString("function").compareToIgnoreCase(o2.getString("function"));
-                } catch (JSONException e) {
-                    e.printStackTrace();
-                }
-
-                return 0;
+                // optString keeps the comparator total: getString() throwing
+                // and returning 0 violated the contract and could make
+                // binarySearch miss entries.
+                String f1 = o1 != null ? o1.optString("function", "") : "";
+                String f2 = o2 != null ? o2.optString("function", "") : "";
+                return f1.compareToIgnoreCase(f2);
             }
         });
 
@@ -159,12 +168,13 @@ public class HelpDetailActivity extends AppCompatActivity {
 
         try {
             options.putString("function", related.getString("function"));
-            options.putString("describe", related.getString("describe"));
-            options.putString("args", related.getString("args"));
-            options.putStringArrayList("related", (ArrayList<String>)related.get("related"));
-            options.putStringArrayList("examples", (ArrayList<String>)related.get("examples"));
-        } catch (JSONException e) {
+            options.putString("describe", related.optString("describe", ""));
+            options.putString("args", related.optString("args", ""));
+            options.putStringArrayList("related", toStringArrayList(related.get("related")));
+            options.putStringArrayList("examples", toStringArrayList(related.get("examples")));
+        } catch (Exception e) {
             e.printStackTrace();
+            return;
         }
 
         Intent intentRelated = new Intent();
@@ -172,6 +182,26 @@ public class HelpDetailActivity extends AppCompatActivity {
 
         buildAideDetail(intentRelated);
 
+    }
+
+    private static ArrayList<String> toStringArrayList(Object value) {
+        ArrayList<String> out = new ArrayList<>();
+        if (value instanceof List) {
+            for (Object element : (List<?>) value) {
+                if (element != null) {
+                    out.add(String.valueOf(element));
+                }
+            }
+        } else if (value instanceof org.json.JSONArray) {
+            org.json.JSONArray array = (org.json.JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                String element = array.optString(i, null);
+                if (element != null) {
+                    out.add(element);
+                }
+            }
+        }
+        return out;
     }
 
     private void addFunctionButton(final String function){

@@ -70,30 +70,23 @@ public class InputTextView extends AppCompatAutoCompleteTextView {
   protected void performFiltering(CharSequence text, int keyCode) {
     // Detect the beginning of the last word in the line.
     Log.i("filtering", "starting");
-    lastCursorPosition = getSelectionEnd();
+    if (text == null) {
+      return;
+    }
+    int cursor = getSelectionEnd();
+    lastCursorPosition = Math.max(0, Math.min(cursor, text.length()));
     lastWordStartIndex = 0;
     for (int i = lastCursorPosition-1; i >= 0; i--) {
       char c = text.charAt(i);
-      if (c == ' ' ||
-    	  c == ',' ||	  
-          c == '(' ||
-          c == ')' ||
-          c == '+' ||
-          c == '-' ||
-          c == '*' ||
-          c == '/' ||
-          c == '=' ||
-          c == '^') {
+      if (c == ' ' || c == ',' || c == '(' || c == ')' || c == '+' || c == '-' ||
+          c == '[' || c == ']' || c == '{' || c == '}' || c == ';' || c == '\n' ||
+          c == '*' || c == '/' || c == '=' || c == '^') {
         lastWordStartIndex = i+1;
         break;
       }
     }
-    
-    // Extract last word.
-    CharSequence lastWord = null;
-    lastWord = text.subSequence(lastWordStartIndex, lastCursorPosition);
-    
-    // Perform filtering if last word length is bigger than filtering threshold.
+    lastWordStartIndex = Math.max(0, Math.min(lastWordStartIndex, lastCursorPosition));
+    CharSequence lastWord = text.subSequence(lastWordStartIndex, lastCursorPosition);
     if (lastWord.length() >= this.getThreshold()) {
       super.performFiltering(lastWord, keyCode);
     }
@@ -102,14 +95,27 @@ public class InputTextView extends AppCompatAutoCompleteTextView {
   @Override
   protected void replaceText(CharSequence text) {
     CharSequence currentText = getText();
-    
-    // Replace currently auto-completed word.
-    CharSequence textKeptOnLeft = currentText.subSequence(0, lastWordStartIndex);
-    CharSequence textKeptOnRight = currentText.subSequence(lastCursorPosition, currentText.length());
+    if (currentText == null || text == null) {
+      super.replaceText(text);
+      return;
+    }
+    // Recompute word bounds from the CURRENT text/selection instead of
+    // trusting indices captured during an earlier performFiltering() call.
+    int cursor = Math.max(0, Math.min(getSelectionEnd(), currentText.length()));
+    int start = 0;
+    for (int i = cursor - 1; i >= 0; i--) {
+      char c = currentText.charAt(i);
+      if (c == ' ' || c == ',' || c == '(' || c == ')' || c == '+' || c == '-' ||
+          c == '[' || c == ']' || c == '{' || c == '}' || c == ';' || c == '\n' ||
+          c == '*' || c == '/' || c == '=' || c == '^') {
+        start = i + 1;
+        break;
+      }
+    }
+    CharSequence textKeptOnLeft = currentText.subSequence(0, start);
+    CharSequence textKeptOnRight = currentText.subSequence(cursor, currentText.length());
     super.replaceText(textKeptOnLeft + text.toString() + textKeptOnRight);
-    
-    // Set selection just after replaced word.
-    setSelection(lastWordStartIndex + text.length());
+    setSelection(start + text.length());
   }
 
 }

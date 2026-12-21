@@ -42,8 +42,8 @@ public class AdapterHelp extends RecyclerView.Adapter<AdapterHelp.ViewHolder>{
 
     public AdapterHelp(List<JSONObject> mDataset, RowCickListener rowCickListener){
 
-        this.mDataset = mDataset;
-        this.mCleanCopyDataset = mDataset;
+        this.mDataset = mDataset != null ? new ArrayList<>(mDataset) : new ArrayList<JSONObject>();
+        this.mCleanCopyDataset = new ArrayList<>(this.mDataset);
         this.rowCickListener = rowCickListener;
     }
 
@@ -74,26 +74,37 @@ public class AdapterHelp extends RecyclerView.Adapter<AdapterHelp.ViewHolder>{
             @Override
             public void onClick(View v) {
 
+                int pos = holder.getBindingAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION || pos >= mDataset.size()) {
+                    return;
+                }
+                JSONObject current = mDataset.get(pos);
+
                 Bundle options = new Bundle();
 
                 try {
-                    options.putString("function", item.getString("function"));
-                    options.putString("describe", item.getString("describe"));
-                    options.putString("args", item.getString("args"));
-                    options.putStringArrayList("related", (ArrayList<String>)item.get("related"));
-                    options.putStringArrayList("examples", (ArrayList<String>)item.get("examples"));
-                } catch (JSONException e) {
+                    options.putString("function", current.optString("function", ""));
+                    options.putString("describe", current.optString("describe", ""));
+                    options.putString("args", current.optString("args", ""));
+                    options.putStringArrayList("related", toStringList(current.get("related")));
+                    options.putStringArrayList("examples", toStringList(current.get("examples")));
+                } catch (Exception e) {
                     e.printStackTrace();
                 }
 
-                rowCickListener.onRowClick(options);
+                if (rowCickListener != null) {
+                    rowCickListener.onRowClick(options);
+                }
             }
         });
     }
 
     public void filter(String charText){
 
-        charText = charText.toLowerCase();
+        if (charText == null) {
+            charText = "";
+        }
+        charText = charText.toLowerCase(java.util.Locale.ROOT);
 
         mDataset = new ArrayList<JSONObject>();
 
@@ -104,10 +115,10 @@ public class AdapterHelp extends RecyclerView.Adapter<AdapterHelp.ViewHolder>{
 
                 try {
 
-                    if (item.getString("function").toLowerCase().contains(charText)) {
+                    if (item.optString("function", "").toLowerCase(java.util.Locale.ROOT).contains(charText)) {
                         mDataset.add(item);
                     }
-                } catch (JSONException e) {
+                } catch (Exception e) {
                     e.printStackTrace();
                 }
             }
@@ -115,6 +126,26 @@ public class AdapterHelp extends RecyclerView.Adapter<AdapterHelp.ViewHolder>{
 
         notifyDataSetChanged();
 
+    }
+
+    private static ArrayList<String> toStringList(Object value) {
+        ArrayList<String> out = new ArrayList<>();
+        if (value instanceof java.util.List) {
+            for (Object element : (java.util.List<?>) value) {
+                if (element != null) {
+                    out.add(String.valueOf(element));
+                }
+            }
+        } else if (value instanceof org.json.JSONArray) {
+            org.json.JSONArray array = (org.json.JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                String element = array.optString(i, null);
+                if (element != null) {
+                    out.add(element);
+                }
+            }
+        }
+        return out;
     }
 
     @Override

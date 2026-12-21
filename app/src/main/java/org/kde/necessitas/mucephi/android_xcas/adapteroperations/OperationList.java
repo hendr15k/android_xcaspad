@@ -37,6 +37,9 @@ public class OperationList {
     }
 
     public HolderOperation getItem(int position) {
+        if (position < 0 || position >= dataset.size()) {
+            return null;
+        }
         return dataset.get(position);
     }
 
@@ -65,6 +68,9 @@ public class OperationList {
     }
 
     public void swap(int i, int j) {
+        if (i < 0 || j < 0 || i >= dataset.size() || j >= dataset.size() || i == j) {
+            return;
+        }
         Collections.swap(dataset, i, j);
         notifyChanged();
     }

@@ -6,7 +6,6 @@ import org.junit.Test;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
-import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -18,19 +17,10 @@ public class AideParserTest {
     @Before
     public void setup() throws Exception {
         AideParser.reset();
-        // Ensure a fresh dataset list for each test.
-        Field f = AideParser.class.getDeclaredField("mDataset");
-        f.setAccessible(true);
-        f.set(null, new java.util.ArrayList<JSONObject>());
     }
 
     private static List<JSONObject> parse(String content, String lang) throws Exception {
-        AideParser.parseLines(new BufferedReader(new StringReader(content)), lang);
-        Field f = AideParser.class.getDeclaredField("mDataset");
-        f.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        List<JSONObject> dataset = (List<JSONObject>) f.get(null);
-        return dataset;
+        return AideParser.parseLines(new BufferedReader(new StringReader(content)), lang);
     }
 
     @Test
@@ -75,16 +65,14 @@ public class AideParserTest {
     }
 
     @Test
-    public void testParseLines_missingLangThrows() throws Exception {
-        // Unknown language id without any usable fallback stays strict.
-        String json = "{\"langs\": {}, \"related\": [], \"examples\": []}\n";
-        try {
-            parse(json, "xx-missing");
-            assertTrue("expected JSONException for missing language", false);
-        } catch (Exception expected) {
-            // Missing language key must surface instead of silently producing wrong output.
-            assertTrue(expected instanceof org.json.JSONException);
-        }
+    public void testParseLines_missingLangSkipsBadLine() throws Exception {
+        // Unknown language id without any usable fallback: the bad entry is
+        // skipped (per-line isolation) instead of aborting the whole file.
+        String json = "{\"function\":\"bad\",\"langs\": {}, \"related\": [], \"examples\": []}\n"
+                + "{\"function\":\"good\",\"langs\": {\"2\": \"english desc\"}, \"related\": [], \"examples\": []}\n";
+        List<JSONObject> dataset = parse(json, "xx-missing");
+        assertEquals(1, dataset.size());
+        assertEquals("good", dataset.get(0).getString("function"));
     }
 
     @Test

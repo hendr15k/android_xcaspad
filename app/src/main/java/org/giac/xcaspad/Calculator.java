@@ -72,16 +72,25 @@ public class Calculator {
                 Plot3DRenderer.Plot3DData data = Plot3DRenderer.parse(result);
                 if (data != null) {
                     operation.setPlot3DData(data);
-                    operation.setBmpOutput(Plot3DRenderer.render(data, plotWidth, plotHeight, 25f, 40f, 1f));
+                    Bitmap plot3dBitmap = Plot3DRenderer.render(data, plotWidth, plotHeight, 25f, 40f, 1f);
+                    if (plot3dBitmap != null) {
+                        operation.setBmpOutput(plot3dBitmap);
+                    } else {
+                        operation.setBmpOutput(getImageBytes(result, 0.204, 0.369, 0.047));
+                    }
                 } else {
                     operation.setBmpOutput(getImageBytes(result, 0.204, 0.369, 0.047));
                 }
-                operation.setStrOutput(input);
+                // Keep the real result text; never overwrite it with the
+                // input (that made failed renders blank and exports wrong).
             } else if (PlotRenderer.isPlotResult(result)) {
                 int plotWidth = (int) (AppSpace.density * 360);
                 int plotHeight = (int) (AppSpace.density * 270);
-                operation.setBmpOutput(PlotRenderer.renderPlot(result, plotWidth, plotHeight));
-                operation.setStrOutput(input);
+                Bitmap plotBitmap = PlotRenderer.renderPlot(result, plotWidth, plotHeight);
+                operation.setBmpOutput(plotBitmap);
+                if (plotBitmap == null) {
+                    operation.setBmpOutput(getImageBytes(result, 0.204, 0.369, 0.047));
+                }
             } else {
                 operation.setBmpOutput(getImageBytes(result, 0.204, 0.369, 0.047));
             }

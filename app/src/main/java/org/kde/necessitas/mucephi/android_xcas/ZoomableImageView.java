@@ -92,8 +92,27 @@ public class ZoomableImageView extends AppCompatImageView {
             case MotionEvent.ACTION_DOWN:
                 lastTouch.set(event.getX(), event.getY());
                 isDragging = true;
-                getParent().requestDisallowInterceptTouchEvent(true);
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Second finger down: stop panning from a stale anchor.
+                isDragging = false;
+                break;
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upIndex = event.getActionIndex();
+                int remaining = upIndex == 0 ? 1 : 0;
+                if (event.getPointerCount() > 1 && remaining < event.getPointerCount()) {
+                    lastTouch.set(event.getX(remaining), event.getY(remaining));
+                    if (event.getPointerCount() - 1 == 1) {
+                        // One finger left after a pinch: resume panning from
+                        // the remaining finger's position.
+                        isDragging = true;
+                    }
+                }
+                break;
+            }
             case MotionEvent.ACTION_MOVE:
                 if (isDragging && currentScale > MIN_SCALE) {
                     float dx = event.getX() - lastTouch.x;
@@ -105,7 +124,9 @@ public class ZoomableImageView extends AppCompatImageView {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 isDragging = false;
-                getParent().requestDisallowInterceptTouchEvent(false);
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
                 break;
             default:
                 break;
@@ -116,7 +137,15 @@ public class ZoomableImageView extends AppCompatImageView {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        fitToView();
+        // Preserve relative zoom across resizes where possible instead of
+        // always resetting to fit.
+        if (getDrawable() != null && oldw > 0 && oldh > 0 && startScale > 0 && currentScale > 1f) {
+            float rel = currentScale;
+            fitToView();
+            zoomTo(rel * startScale, w / 2f, h / 2f);
+        } else {
+            fitToView();
+        }
     }
 
     @Override
@@ -226,7 +255,13 @@ public class ZoomableImageView extends AppCompatImageView {
 
     private void zoomTo(float targetScale, float focusX, float focusY) {
         float current = getScale();
+        if (current <= 0 || startScale <= 0 || Float.isNaN(targetScale) || Float.isInfinite(targetScale) || targetScale <= 0) {
+            return;
+        }
         float factor = targetScale / current;
+        if (Float.isNaN(factor) || Float.isInfinite(factor) || factor <= 0) {
+            return;
+        }
         matrix.postScale(factor, factor, focusX, focusY);
         clampTranslation();
         setImageMatrix(matrix);
@@ -236,7 +271,13 @@ public class ZoomableImageView extends AppCompatImageView {
     private final class ScaleListener extends ScaleGestureDetector.SimpleOnScaleGestureListener {
         @Override
         public boolean onScale(ScaleGestureDetector detector) {
+            if (startScale <= 0) {
+                return true;
+            }
             float current = getScale();
+            if (current <= 0) {
+                return true;
+            }
             float factor = detector.getScaleFactor();
             float next = Math.max(MIN_SCALE * startScale,
                     Math.min(current * factor, MAX_SCALE * startScale));

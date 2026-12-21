@@ -61,8 +61,9 @@ public class TouchCallback extends ItemTouchHelper.Callback{
                 mAdapter.swap(i, i - 1);
             }
         }
-
-        mAdapter.notifyItemMoved(fromPosition, toPosition);
+        // Each AdapterOperations.swap() already calls notifyItemMoved(); a
+        // second notify here double-reports the same move and crashes
+        // RecyclerView with stale positions.
         return true;
     }
 

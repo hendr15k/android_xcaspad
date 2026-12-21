@@ -80,13 +80,37 @@ public class SettingsActivity extends AppCompatActivity {
         splangs.setAdapter(spiner_adapter);
 
         String index_lang_help = settings.getString("lang_help", "2");
+        if (index_lang_help == null) {
+            index_lang_help = "2";
+        }
 
+        int selectedLang = 2;
+        try {
+            selectedLang = Integer.parseInt(index_lang_help.trim());
+        } catch (NumberFormatException e) {
+            selectedLang = 2;
+            index_lang_help = "2";
+            settings.edit().putString("lang_help", "2").apply();
+        }
+        int selPos = -1;
         for(int pos = 0; pos < langs.size(); pos++) {
-            int sel = Integer.parseInt(index_lang_help);
-            if(langs.get(pos).id == sel) {
-                splangs.setSelection(pos);
+            if(langs.get(pos).id == selectedLang) {
+                selPos = pos;
                 break;
             }
+        }
+        if (selPos < 0) {
+            // Legacy/unknown id (e.g. slots 6/7): fall back to English entry.
+            for (int pos = 0; pos < langs.size(); pos++) {
+                if (langs.get(pos).id == 2) {
+                    selPos = pos;
+                    break;
+                }
+            }
+            settings.edit().putString("lang_help", "2").apply();
+        }
+        if (selPos >= 0) {
+            splangs.setSelection(selPos);
         }
 
         splangs.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -98,6 +122,11 @@ public class SettingsActivity extends AppCompatActivity {
                     SharedPreferences.Editor editor = settings.edit();
                     editor.putString("lang_help", lid);
                     editor.commit();
+                    // Reset immediately so a Back-press exit cannot leave a
+                    // stale-language cache behind (see XcasPadActivity).
+                    org.kde.necessitas.mucephi.android_xcas.aidehelp.AideParser.reset();
+                    RETURNSETTINGS.putExtra("changed", "lang");
+                    setResult(RESULT_OK, RETURNSETTINGS);
                 }
             }
 
@@ -109,15 +138,23 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         final SeekBar historySeek = findViewById(R.id.seek_history_limit);
+        historySeek.setMax(History.MAX_ENTRIES);
         final TextView historyValueLabel = findViewById(R.id.txt_history_limit_value);
         final History history = History.get(this);
         historySeek.setProgress(history.getMaxEntries());
         historyValueLabel.setText(getString(R.string.settings_history_limit, history.getMaxEntries()));
         historySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private boolean snapping;
+
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int snapped = Math.max(History.MIN_ENTRIES, progress);
+                int snapped = Math.max(History.MIN_ENTRIES, Math.min(History.MAX_ENTRIES, progress));
                 historyValueLabel.setText(getString(R.string.settings_history_limit, snapped));
+                if (fromUser && snapped != progress && !snapping) {
+                    snapping = true;
+                    seekBar.setProgress(snapped);
+                    snapping = false;
+                }
             }
 
             @Override

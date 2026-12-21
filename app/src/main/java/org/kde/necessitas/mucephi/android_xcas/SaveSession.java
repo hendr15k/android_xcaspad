@@ -83,7 +83,7 @@ public class SaveSession {
             OutputStreamWriter writer = null;
             try {
                 fOut = new FileOutputStream(file);
-                writer = new OutputStreamWriter(fOut);
+                writer = new OutputStreamWriter(fOut, "UTF-8");
                 writeCasBody(writer, data);
                 writer.flush();
                 fOut.flush();
@@ -115,16 +115,41 @@ public class SaveSession {
         return file;
     }
 
-    private static void writeCasBody(OutputStreamWriter writer,
+    static void writeCasBody(OutputStreamWriter writer,
                                      List<HolderOperation> data) throws IOException {
         for (HolderOperation op : data) {
+            if (op == null) {
+                continue;
+            }
             String input = op.getStrInput();
             String output = op.getStrOutput();
-            writer.append(input != null ? input : "");
-            writer.append("\n");
-            writer.append(output != null ? output : "");
-            writer.append("\n");
+            // Every physical line is tagged: "in> " for input lines, "ans> "
+            // for output lines. Tagging both sides makes the format lossless
+            // even when an input line itself starts with "ans> " or an output
+            // is empty (an entry always ends with at least one ans> line).
+            String[] inLines = input == null ? new String[]{""} : input.split("\n", -1);
+            for (String inLine : inLines) {
+                writer.append("in> ");
+                writer.append(escapeLine(inLine));
+                writer.append("\n");
+            }
+            String[] outLines = (output == null || output.isEmpty())
+                    ? new String[]{""} : output.split("\n", -1);
+            for (String outLine : outLines) {
+                writer.append("ans> ");
+                writer.append(escapeLine(outLine));
+                writer.append("\n");
+            }
         }
+    }
+
+    /** Escapes backslash and CR so a raw CR inside a line cannot be read back
+     *  as a line terminator (BufferedReader.readLine strips \r\n and \r). */
+    static String escapeLine(String line) {
+        if (line == null) {
+            return "";
+        }
+        return line.replace("\\", "\\\\").replace("\r", "\\r");
     }
 
     private static void closeQuietly(java.io.Closeable closeable) {

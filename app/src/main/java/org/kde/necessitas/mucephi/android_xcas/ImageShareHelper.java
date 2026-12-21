@@ -43,10 +43,16 @@ public final class ImageShareHelper {
         FileOutputStream fos = null;
         try {
             fos = new FileOutputStream(outFile);
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            boolean compressed = bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            if (!compressed) {
+                closeQuietly(fos);
+                outFile.delete();
+                return;
+            }
             fos.flush();
         } catch (IOException ex) {
             closeQuietly(fos);
+            outFile.delete();
             return;
         }
         closeQuietly(fos);

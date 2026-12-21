@@ -103,17 +103,26 @@ public final class SessionShareHelper {
             writer.append("**Input**\n\n");
             writer.append("```cas\n");
             if (input != null) {
-                writer.append(input);
+                writer.append(escapeForCodeFence(input));
             }
             writer.append("\n```\n\n");
             writer.append("**Output**\n\n");
             writer.append("```\n");
             if (output != null) {
-                writer.append(output);
+                writer.append(escapeForCodeFence(output));
             }
             writer.append("\n```\n\n");
             index++;
         }
+    }
+
+    /** Neutralizes a literal code fence inside entry text so it cannot
+     *  terminate the Markdown block early. */
+    static String escapeForCodeFence(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("```", "` ` `");
     }
 
     private static boolean isBlank(String value) {

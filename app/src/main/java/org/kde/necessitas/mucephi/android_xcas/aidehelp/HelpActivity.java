@@ -80,7 +80,11 @@ public class HelpActivity extends AppCompatActivity {
         searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
             @Override
             public boolean onQueryTextSubmit(String query) {
-                return false;
+                if (mAdapter instanceof AdapterHelp) {
+                    ((AdapterHelp) mAdapter).filter(query);
+                }
+                searchItem.collapseActionView();
+                return true;
             }
 
             @Override

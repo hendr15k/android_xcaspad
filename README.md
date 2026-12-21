@@ -17,6 +17,7 @@ This fork picks up where the original left off: fixing critical bugs, restoring 
 - **Haptic feedback** on operations
 - **v1.20.0** — ordered history/bookmarks persistence (no more scrambled order after restart), storage permissions removed, session search covers outputs & is case-insensitive, deprecated AsyncTask/ProgressDialog replaced, operation list refactored for testability (26 unit tests green)
 - **v1.21.0** — **German language support**: full German UI (values-de, also selectable per app in Android 13+ system settings), every hard-coded English string moved into resources, "Deutsch" added to the help-language picker, and all 1347 help entries translated into German (fallback to English for entries without a German text)
+- **v1.22.0** — bugfix batch: stable drag-reorder (no double notify), session restore on normal relaunch (incl. output bitmaps, 8 MB cap, v1→v2 prefs migration), lossless .cas format (`in> `/`ans> ` tags, UTF-8), help related-navigation fixed (sorted dataset, language-keyed cache, per-line parse isolation), update-checker hardening (receiver cleanup, HTTPS-only, prerelease-aware version compare, unknown-apps permission flow), lifecycle/null-safety guards, last-resort dark-mode colors, German zoom hint corrected (42 unit tests)
 
 ## Features
 

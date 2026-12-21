@@ -129,7 +129,10 @@ public final class History {
     }
 
     public synchronized void remove(String input) {
-        if (entries.remove(input)) {
+        if (input == null) {
+            return;
+        }
+        if (entries.remove(input.trim())) {
             persist();
         }
     }
