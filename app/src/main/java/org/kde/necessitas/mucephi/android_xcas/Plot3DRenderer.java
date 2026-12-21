@@ -676,10 +676,10 @@ public class Plot3DRenderer {
     private static String formatTick(double val) {
         if (Math.abs(val) < 1e-10) return "0";
         if (Math.abs(val) >= 1000 || (Math.abs(val) < 0.01 && val != 0)) {
-            return String.format("%.1e", val);
+            return String.format(java.util.Locale.ROOT, "%.1e", val);
         }
-        if (val == Math.floor(val)) return String.valueOf((int) val);
-        return String.format("%.2f", val);
+        if (val == Math.floor(val)) return String.valueOf((long) val);
+        return String.format(java.util.Locale.ROOT, "%.2f", val);
     }
 
     private static float[] projectToFit(double[] p, Plot3DData data,
@@ -718,25 +718,64 @@ public class Plot3DRenderer {
             }
         }
 
-        if (sameX > 1 && n % sameX == 0) {
+        if (sameX > 1 && n % sameX == 0 && isColumnMajor(points, sameX)) {
             // Column-major ordering: sameX consecutive points share an x value,
             // so sameX is the number of rows.
             return new int[]{sameX, n / sameX};
         }
-        if (sameY > 1 && n % sameY == 0) {
+        if (sameY > 1 && n % sameY == 0 && isRowMajor(points, sameY)) {
             // Row-major ordering: sameY consecutive points share a y value,
             // so sameY is the number of columns.
             return new int[]{n / sameY, sameY};
         }
 
         int sq = (int) Math.sqrt(n);
-        if (sq * sq == n) return new int[]{sq, sq};
+        if (sq * sq == n && (isColumnMajor(points, sq) || isRowMajor(points, sq))) {
+            return new int[]{sq, sq};
+        }
 
         for (int r = sq; r >= 2; r--) {
-            if (n % r == 0) return new int[]{r, n / r};
+            if (n % r == 0 && isColumnMajor(points, r)) {
+                return new int[]{r, n / r};
+            }
+        }
+        for (int r = sq; r >= 2; r--) {
+            if (n % r == 0 && isRowMajor(points, r)) {
+                return new int[]{n / r, r};
+            }
         }
 
         return new int[]{0, 0};
+    }
+
+    /** True iff points walk x slowly: every block of {@code block} consecutive
+     *  points shares one x, and consecutive blocks have different x. */
+    private static boolean isColumnMajor(List<double[]> points, int block) {
+        if (block <= 0 || points.size() % block != 0) return false;
+        double prevBlockX = Double.NaN;
+        for (int b = 0; b < points.size(); b += block) {
+            double blockX = points.get(b)[0];
+            for (int i = b + 1; i < b + block; i++) {
+                if (Math.abs(points.get(i)[0] - blockX) >= 1e-9) return false;
+            }
+            if (!Double.isNaN(prevBlockX) && Math.abs(blockX - prevBlockX) < 1e-9) return false;
+            prevBlockX = blockX;
+        }
+        return true;
+    }
+
+    private static boolean isRowMajor(List<double[]> points, int block) {
+        if (block <= 0 || points.size() % block != 0) return false;
+        double prevBlockY = Double.NaN;
+        for (int b = 0; b < points.size(); b += block) {
+            double blockY = points.get(b)[1];
+            for (int i = b + 1; i < b + block; i++) {
+                if (Math.abs(points.get(i)[1] - blockY) >= 1e-9) return false;
+            }
+            if (!Double.isNaN(prevBlockY) && Math.abs(blockY - prevBlockY) < 1e-9) return false;
+            prevBlockY = blockY;
+        }
+        return true;
     }
 
     private static int clamp(int v) {

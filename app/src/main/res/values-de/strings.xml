@@ -37,7 +37,7 @@
     <string name="menu_approx">Näherung</string>
     <string name="menu_exact">exakt</string>
     <string name="menu_eval">auswerten</string>
-    <string name="zoom_hint">Ziehen zum Zoomen · Wischen zum Verschieben · Doppeltippen zum Zurücksetzen</string>
+    <string name="zoom_hint">Mit zwei Fingern zoomen · Ziehen zum Verschieben · Doppeltippen zum Zurücksetzen</string>
     <string name="zoom_reset">Zurücksetzen</string>
     <string name="zoom_copy">Text kopieren</string>
     <string name="zoom_share">Teilen</string>

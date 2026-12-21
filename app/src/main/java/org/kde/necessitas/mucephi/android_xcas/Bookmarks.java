@@ -99,7 +99,10 @@ public final class Bookmarks {
     }
 
     public synchronized void remove(String input) {
-        if (entries.remove(input)) {
+        if (input == null) {
+            return;
+        }
+        if (entries.remove(input.trim())) {
             persist();
         }
     }

@@ -41,7 +41,7 @@ public class HistoryDialog {
 
     public static void show(Context context, final History history, final Listener listener) {
         final ListView listView = new ListView(context);
-        listView.setBackgroundColor(0xFFFFFFFF);
+        listView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.windowBackground));
 
         final ArrayAdapter<String> adapter = new ArrayAdapter<String>(
                 context, android.R.layout.simple_list_item_1, history.snapshot()) {
@@ -49,7 +49,7 @@ public class HistoryDialog {
             public View getView(int position, View convertView, ViewGroup parent) {
                 View view = super.getView(position, convertView, parent);
                 TextView text = (TextView) view.findViewById(android.R.id.text1);
-                text.setTextColor(0xFF000000);
+                text.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.primaryText));
                 text.setTextSize(16f);
                 text.setSingleLine(false);
                 return view;
@@ -79,6 +79,12 @@ public class HistoryDialog {
                     }
                 });
 
+        if (context instanceof android.app.Activity) {
+            android.app.Activity host = (android.app.Activity) context;
+            if (isActivityDead(host)) {
+                return;
+            }
+        }
         final AlertDialog dialog = builder.create();
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -91,5 +97,19 @@ public class HistoryDialog {
             }
         });
         dialog.show();
+    }
+
+    private static boolean isActivityDead(android.app.Activity activity) {
+        if (activity == null) {
+            return true;
+        }
+        if (activity.isFinishing()) {
+            return true;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.JELLY_BEAN_MR1
+                && activity.isDestroyed()) {
+            return true;
+        }
+        return false;
     }
 }

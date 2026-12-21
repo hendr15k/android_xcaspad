@@ -123,14 +123,14 @@ public final class LatexExportHelper {
             w.append("\\textbf{Input:}\n");
             w.append("\\begin{lstlisting}\n");
             if (input != null) {
-                w.append(input);
+                w.append(escapeForLstlisting(input));
             }
             w.append("\n\\end{lstlisting}\n");
             w.append("\n");
             w.append("\\textbf{Output:}\n");
             w.append("\\begin{lstlisting}\n");
             if (output != null) {
-                w.append(output);
+                w.append(escapeForLstlisting(output));
             }
             w.append("\n\\end{lstlisting}\n");
             w.append("\n");
@@ -138,6 +138,15 @@ public final class LatexExportHelper {
         }
 
         w.append("\\end{document}\n");
+    }
+
+    /** Neutralizes a literal lstlisting terminator inside entry text so it
+     *  cannot break out of the verbatim environment. */
+    static String escapeForLstlisting(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("\\end{lstlisting}", "end listo");
     }
 
     private static boolean isBlank(String value) {

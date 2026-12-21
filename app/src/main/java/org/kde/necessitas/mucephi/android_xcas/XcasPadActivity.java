@@ -71,6 +71,9 @@ public class XcasPadActivity extends AppCompatActivity
     private RecyclerView.LayoutManager mLayoutManager;
     private List<HolderOperation> operations = new ArrayList<HolderOperation>();
     private HolderOperation contextHolderOperation;
+    private android.content.BroadcastReceiver updateDownloadReceiver;
+    private androidx.appcompat.app.AlertDialog updateDialog;
+    private com.google.android.material.snackbar.Snackbar undoSnackbar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -139,7 +142,11 @@ public class XcasPadActivity extends AppCompatActivity
 
             @Override
             public void setHolderOperation(boolean isInput) {
-
+                if (contextHolderOperation == null) {
+                    img = null;
+                    operation = null;
+                    return;
+                }
                 img = contextHolderOperation.getBmpOutput();
                 operation = contextHolderOperation.getStrOutput();
 
@@ -158,6 +165,9 @@ public class XcasPadActivity extends AppCompatActivity
 
             @Override
             public void contextCopyText() {
+                if (operation == null) {
+                    return;
+                }
                 ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 ClipData clip = ClipData.newPlainText("xcas pad", operation);
                 clipboard.setPrimaryClip(clip);
@@ -165,11 +175,17 @@ public class XcasPadActivity extends AppCompatActivity
 
             @Override
             public void contextAction(String action) {
+                if (operation == null) {
+                    return;
+                }
                 performOperation(String.format("%s(%s)",action, operation));
             }
 
             @Override
             public void contextBookmark() {
+                if (operation == null) {
+                    return;
+                }
                 Bookmarks bookmarks = Bookmarks.get(XcasPadActivity.this);
                 boolean nowBookmarked = bookmarks.toggle(operation);
                 int msgRes = nowBookmarked ? R.string.bookmark_added : R.string.bookmark_removed;
@@ -205,7 +221,7 @@ public class XcasPadActivity extends AppCompatActivity
                 if (removed == null) {
                     return;
                 }
-                Snackbar.make(mRecyclerView, R.string.op_removed, Snackbar.LENGTH_LONG)
+                undoSnackbar = Snackbar.make(mRecyclerView, R.string.op_removed, Snackbar.LENGTH_LONG)
                         .setAction(R.string.undo, new View.OnClickListener() {
                             @Override
                             public void onClick(View v) {
@@ -213,8 +229,8 @@ public class XcasPadActivity extends AppCompatActivity
                                 mRecyclerView.scrollToPosition(position);
                                 Haptics.success(XcasPadActivity.this);
                             }
-                        })
-                        .show();
+                        });
+                undoSnackbar.show();
             }
         })).attachToRecyclerView(mRecyclerView);
 
@@ -222,18 +238,31 @@ public class XcasPadActivity extends AppCompatActivity
 
         SessionFromSender.load(this, new SessionFromSender.OnLoadFromSender() {
             @Override
-            public void loadInBackground(List<String> lists) {
-                for(String op: lists){
-                    operations.add(Calculator.prettyPrint(op));
+            public void onLoadedResults(List<HolderOperation> results) {
+                if (isActivityDead(XcasPadActivity.this)) {
+                    return;
                 }
-            }
-
-            @Override
-            public void onFinishLoading() {
+                if (results != null && !results.isEmpty()) {
+                    operations.addAll(results);
+                }
                 restoreSession();
                 mAdapter.notifyDataSetChanged();
+                if (mAdapter.getItemCount() > 0) {
+                    mRecyclerView.scrollToPosition(mAdapter.getItemCount() - 1);
+                }
             }
         });
+        // Normal relaunch (MAIN intent never triggers the sender path):
+        // restore the persisted session so it survives process death. Skip
+        // when an incoming .cas is being loaded, otherwise the persisted
+        // session would be concatenated with the sender session.
+        if (!isCasIntent(getIntent())) {
+            restoreSession();
+            if (mAdapter.getItemCount() > 0) {
+                mAdapter.notifyDataSetChanged();
+                mRecyclerView.scrollToPosition(mAdapter.getItemCount() - 1);
+            }
+        }
 
         /*This is the button that perform the operations.*/
 
@@ -258,13 +287,30 @@ public class XcasPadActivity extends AppCompatActivity
         checkForUpdates(false);
     }
 
+    private static boolean isCasIntent(android.content.Intent intent) {
+        return intent != null
+                && android.content.Intent.ACTION_VIEW.equals(intent.getAction())
+                && "application/cas".equals(intent.getType());
+    }
+
+    private static boolean isDebugBuild() {
+        try {
+            Class<?> buildConfig = Class.forName("org.kde.necessitas.mucephi.android_xcas.BuildConfig");
+            java.lang.reflect.Field debugField = buildConfig.getField("DEBUG");
+            Object value = debugField.get(null);
+            return value instanceof Boolean && (Boolean) value;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void evaluateCurrentInput() {
         final EditText txtInputOperation = findViewById(R.id.txt_input);
         if (txtInputOperation == null) {
             return;
         }
         String input = txtInputOperation.getText().toString();
-        if (input.equals("some_tests")) {
+        if (isDebugBuild() && input.equals("some_tests")) {
             performOperationsBatch(TestsOperations.operations);
         } else {
             performOperation(input);
@@ -324,8 +370,13 @@ public class XcasPadActivity extends AppCompatActivity
         if (anchor == null) {
             anchor = findViewById(R.id.recycler_outputs);
         }
-        Snackbar.make(anchor != null ? anchor : new android.widget.TextView(this),
-                message, Snackbar.LENGTH_LONG).show();
+        if (anchor == null) {
+            anchor = findViewById(android.R.id.content);
+        }
+        if (anchor == null) {
+            return;
+        }
+        Snackbar.make(anchor, message, Snackbar.LENGTH_LONG).show();
     }
 
     private void shareBitmap(Bitmap bitmap, String caption) {
@@ -370,8 +421,10 @@ public class XcasPadActivity extends AppCompatActivity
                     @Override
                     public void onClick(android.content.DialogInterface d, int which) {
                         EditText input = findViewById(R.id.txt_input);
-                        input.setText(text);
-                        input.setSelection(text.length());
+                        if (input != null && text != null) {
+                            input.setText(text);
+                            input.setSelection(text.length());
+                        }
                     }
                 })
                 .create();
@@ -394,9 +447,13 @@ public class XcasPadActivity extends AppCompatActivity
                 op.setBmpInput(android.graphics.BitmapFactory.decodeByteArray(
                         e.bitmap, 0, e.bitmap.length));
             }
+            if (e.outputBitmap != null) {
+                op.setBmpOutput(android.graphics.BitmapFactory.decodeByteArray(
+                        e.outputBitmap, 0, e.outputBitmap.length));
+            }
             operations.add(op);
         }
-        if (mAdapter.getItemCount() > 0) {
+        if (mAdapter != null && mAdapter.getItemCount() > 0) {
             mRecyclerView.scrollToPosition(mAdapter.getItemCount() - 1);
         }
     }
@@ -410,6 +467,27 @@ public class XcasPadActivity extends AppCompatActivity
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        UpdateChecker.retryPendingInstall(getApplicationContext());
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (updateDownloadReceiver != null) {
+            try {
+                getApplicationContext().unregisterReceiver(updateDownloadReceiver);
+            } catch (Exception ignored) {
+            }
+            updateDownloadReceiver = null;
+        }
+        if (updateDialog != null && updateDialog.isShowing()) {
+            updateDialog.dismiss();
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -478,8 +556,10 @@ public class XcasPadActivity extends AppCompatActivity
                                     int position, long id) {
                 EditText input = findViewById(R.id.txt_input);
                 String selected = adapter.getItem(position);
-                input.setText(selected);
-                input.setSelection(selected.length());
+                if (input != null && selected != null) {
+                    input.setText(selected);
+                    input.setSelection(selected.length());
+                }
                 dialog.dismiss();
             }
         });
@@ -517,6 +597,11 @@ public class XcasPadActivity extends AppCompatActivity
             }
         }
         else if(id == R.id.action_clear_session){
+            if (undoSnackbar != null) {
+                undoSnackbar.dismiss();
+                undoSnackbar = null;
+            }
+            contextHolderOperation = null;
             operations.clear();
             mAdapter.notifyDataSetChanged();
             SessionPersistence.get(this).clear();
@@ -544,8 +629,10 @@ public class XcasPadActivity extends AppCompatActivity
                 @Override
                 public void onSelected(String input) {
                     EditText txtInput = findViewById(R.id.txt_input);
-                    txtInput.setText(input);
-                    txtInput.setSelection(input.length());
+                    if (txtInput != null && input != null) {
+                        txtInput.setText(input);
+                        txtInput.setSelection(input.length());
+                    }
                 }
             });
         } else if (id == R.id.nav_bookmarks) {
@@ -553,8 +640,10 @@ public class XcasPadActivity extends AppCompatActivity
                 @Override
                 public void onSelected(String input) {
                     EditText txtInput = findViewById(R.id.txt_input);
-                    txtInput.setText(input);
-                    txtInput.setSelection(input.length());
+                    if (txtInput != null && input != null) {
+                        txtInput.setText(input);
+                        txtInput.setSelection(input.length());
+                    }
                 }
             });
         } else if (id == R.id.nav_settings) {
@@ -573,7 +662,11 @@ public class XcasPadActivity extends AppCompatActivity
 
         if(requestCode == ACTIVITY_HELP){
             if(resultCode == RESULT_OK && data != null){
-                ((EditText)findViewById(R.id.txt_input)).setText(data.getStringExtra("function"));
+                EditText inputView = findViewById(R.id.txt_input);
+                String function = data.getStringExtra("function");
+                if (inputView != null && function != null) {
+                    inputView.setText(function);
+                }
             }
         }
         else if(requestCode == ACTIVITY_SETTINGS){
@@ -597,6 +690,9 @@ public class XcasPadActivity extends AppCompatActivity
         UpdateChecker.checkForUpdate(this, currentVersion, new UpdateChecker.UpdateCallback() {
             @Override
             public void onUpdateAvailable(String versionName, String releaseNotes, final String apkUrl) {
+                if (isActivityDead(XcasPadActivity.this)) {
+                    return;
+                }
                 String currentVer;
                 try {
                     currentVer = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -609,19 +705,25 @@ public class XcasPadActivity extends AppCompatActivity
                     message = message.substring(0, 500) + "…";
                 }
 
-                new AlertDialog.Builder(XcasPadActivity.this)
+                updateDialog = new AlertDialog.Builder(XcasPadActivity.this)
                         .setTitle(R.string.update_available_title)
                         .setMessage(message)
                         .setPositiveButton(R.string.update_download, new android.content.DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(android.content.DialogInterface dialog, int which) {
                                 showSnack(getString(R.string.update_downloading));
-                                long downloadId = UpdateChecker.downloadApk(XcasPadActivity.this, apkUrl);
-                                UpdateChecker.installOnDownloadComplete(XcasPadActivity.this, downloadId);
+                                try {
+                                    long downloadId = UpdateChecker.downloadApk(XcasPadActivity.this, apkUrl);
+                                    updateDownloadReceiver = UpdateChecker.installOnDownloadComplete(
+                                            getApplicationContext(), downloadId);
+                                } catch (Exception e) {
+                                    showSnack(getString(R.string.update_check_failed));
+                                }
                             }
                         })
                         .setNegativeButton(R.string.update_later, null)
-                        .show();
+                        .create();
+                updateDialog.show();
             }
 
             @Override
@@ -673,8 +775,8 @@ public class XcasPadActivity extends AppCompatActivity
             btn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    int start = input.getSelectionStart();
-                    int end = input.getSelectionEnd();
+                    int start = Math.min(input.getSelectionStart(), input.getSelectionEnd());
+                    int end = Math.max(input.getSelectionStart(), input.getSelectionEnd());
                     if (start < 0) {
                         input.append(key);
                     } else {
@@ -686,5 +788,19 @@ public class XcasPadActivity extends AppCompatActivity
             });
             container.addView(btn);
         }
+    }
+
+    private static boolean isActivityDead(android.app.Activity activity) {
+        if (activity == null) {
+            return true;
+        }
+        if (activity.isFinishing()) {
+            return true;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.JELLY_BEAN_MR1
+                && activity.isDestroyed()) {
+            return true;
+        }
+        return false;
     }
 }

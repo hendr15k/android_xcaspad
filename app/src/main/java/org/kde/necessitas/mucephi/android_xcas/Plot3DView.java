@@ -72,6 +72,9 @@ public class Plot3DView extends View {
     }
 
     private void invalidatePlot() {
+        if (cachedBitmap != null && !cachedBitmap.isRecycled()) {
+            cachedBitmap.recycle();
+        }
         cachedBitmap = null;
         invalidate();
     }
@@ -97,6 +100,9 @@ public class Plot3DView extends View {
             return;
         }
 
+        if (cachedBitmap != null && cachedBitmap.isRecycled()) {
+            cachedBitmap = null;
+        }
         if (cachedBitmap == null || cacheW != w || cacheH != h
                 || cacheAngleX != angleX || cacheAngleZ != angleZ || cacheZoom != zoom) {
             cachedBitmap = Plot3DRenderer.render(data, w, h, angleX, angleZ, zoom);
@@ -107,7 +113,7 @@ public class Plot3DView extends View {
             cacheZoom = zoom;
         }
 
-        if (cachedBitmap != null) {
+        if (cachedBitmap != null && !cachedBitmap.isRecycled()) {
             canvas.drawBitmap(cachedBitmap, 0, 0, null);
         }
     }
@@ -122,6 +128,9 @@ public class Plot3DView extends View {
             case MotionEvent.ACTION_DOWN:
                 lastX = event.getX();
                 lastY = event.getY();
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -148,10 +157,26 @@ public class Plot3DView extends View {
                 invalidatePlot();
                 return true;
 
-            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upIndex = event.getActionIndex();
+                int remaining = upIndex == 0 ? 1 : 0;
+                if (event.getPointerCount() > 1 && remaining < event.getPointerCount()) {
+                    lastX = event.getX(remaining);
+                    lastY = event.getY(remaining);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return true;
             case MotionEvent.ACTION_UP:
                 lastX = event.getX();
                 lastY = event.getY();
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
                 return true;
 
             default:

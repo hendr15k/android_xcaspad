@@ -268,7 +268,7 @@ public class PlotRenderer {
         return curve;
     }
 
-    private static double[] parseCoordinate(String coord) {
+    static double[] parseCoordinate(String coord) {
         coord = coord.trim();
         if (coord.isEmpty()) return null;
 
@@ -277,6 +277,7 @@ public class PlotRenderer {
             try {
                 double real = Double.parseDouble(complexMatcher.group(1));
                 double imag = Double.parseDouble(complexMatcher.group(2));
+                if (Double.isNaN(real) || Double.isInfinite(real) || Double.isNaN(imag) || Double.isInfinite(imag)) return null;
                 return new double[]{real, imag};
             } catch (NumberFormatException e) {
                 return null;
@@ -287,6 +288,7 @@ public class PlotRenderer {
         if (realMatcher.matches()) {
             try {
                 double val = Double.parseDouble(realMatcher.group(1));
+                if (Double.isNaN(val) || Double.isInfinite(val)) return null;
                 return new double[]{val, 0};
             } catch (NumberFormatException e) {
                 return null;
