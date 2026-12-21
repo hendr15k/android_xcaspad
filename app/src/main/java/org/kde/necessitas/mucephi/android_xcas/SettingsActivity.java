@@ -59,6 +59,7 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        fixEdgeToEdgeActionBarOverlap();
 
         Spinner splangs = findViewById(R.id.spinner_langs);
 
@@ -185,5 +186,34 @@ public class SettingsActivity extends AppCompatActivity {
                 finish();
             }
         });
+    }
+
+    /** API 35+ enforces edge-to-edge: AppCompat 1.6's ActionBarOverlayLayout
+     *  offsets content by the action-bar height from the window top, but the
+     *  window is already inset by the status bar, so content slides under the
+     *  action bar. Pad the root by the status-bar height to push it down. */
+    private void fixEdgeToEdgeActionBarOverlap() {
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        int statusBar = 0;
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resId > 0) {
+            statusBar = getResources().getDimensionPixelSize(resId);
+        }
+        int navBar = 0;
+        int navId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (navId > 0) {
+            navBar = getResources().getDimensionPixelSize(navId);
+        }
+        if (statusBar <= 0 && navBar <= 0) {
+            return;
+        }
+        android.view.ViewGroup content = findViewById(android.R.id.content);
+        if (content != null && content.getChildCount() > 0) {
+            android.view.View root = content.getChildAt(0);
+            root.setPadding(root.getPaddingLeft(), root.getPaddingTop() + statusBar,
+                    root.getPaddingRight(), root.getPaddingBottom() + navBar);
+        }
     }
 }

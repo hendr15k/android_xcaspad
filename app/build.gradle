@@ -16,8 +16,8 @@ android {
         applicationId "org.kde.necessitas.mucephi.android_xcas"
         minSdkVersion 15
         targetSdkVersion 36
-        versionCode 27
-        versionName "1.22.0"
+        versionCode 28
+        versionName "1.22.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
